@@ -163,7 +163,8 @@ each with `--cfg rock_check_only_kernel="scalar"` (words, no ADX), `"avx2"` with
 Rust code, not the machine code with IFMA; for this there is the reading above. Miri runs none of these kernels.
 
 Stack: the code for AVX2 uses the most, up to 47 KiB at level `z` with fat LTO, 37 KiB at level 3. DH and SRP clear 56 KiB on x86_64 and
-24 KiB elsewhere, and `residue` fails if an operation goes deeper. The table and the powers are wiped by the power itself.
+24 KiB elsewhere, and `residue` fails if an operation goes deeper. The table, the base and the powers are wiped by the power itself. The copies in the
+frames of its multiplications are not: DH and SRP clear them with the stack, and a direct caller of `pow_ct` leaves them there, as before.
 
 Outside `blocks`, `avx2` and `ifma` there is no assembly and no `unsafe` in these modules; with `portable` they
 compile under `forbid(unsafe_code)`. s2n-bignum/graviola were read as
@@ -241,7 +242,9 @@ does not use graviola).
 ## Measurements (2026-12-26, eight words and small digits)
 
 GitHub runners, main (6892aa6), this version and OpenSSL 3.5.5 in turn (3.0.13 on Neoverse N2, 4.1.1 on the M1), the fastest of five rounds, microseconds.
-Run 51968672487, and 51969127722 for EPYC 9V45. In the second one, and on Neoverse N2 there, all other rows of `hot_paths_bench` stay within 3 %; their code is the same.
+Run 51968672487, and 51969127722 for EPYC 9V45. In the second one all other rows of `hot_paths_bench` stay within 2 % on 9V45 and,
+with one exception, on Neoverse N2 too: SHA-256 of 64 bytes takes 3.4 % longer there, 80.3 and not 77.6 ns, in every round of three runs. The functions lie at
+other addresses in the new program; with all functions of both programs aligned to 64 bytes the times are 77.2 and 77.1 ns (run 52073121893).
 
 | 2048 bits | secret: before | after | OpenSSL | 65537: before | after | OpenSSL |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

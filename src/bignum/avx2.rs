@@ -445,7 +445,7 @@ fn pow<const N: usize, const W: usize, const L: usize>(
     let mut one = Digits::ZERO;
     one.0[0].0[0] = 1;
 
-    let first = mul::<N, W>(&r2, &Digits::from_uint(base, W), &constants);
+    let mut first = mul::<N, W>(&r2, &Digits::from_uint(base, W), &constants);
     let mut table = Table([[Lanes::ZERO; N]; TABLE_LEN / 2]);
     let mut power = mul::<N, W>(&r2, &one, &constants);
     for index in 0..TABLE_LEN {
@@ -472,6 +472,7 @@ fn pow<const N: usize, const W: usize, const L: usize>(
     for lanes in table.0.as_flattened_mut() {
         zeroize::u64s(&mut lanes.0);
     }
+    first.zeroize();
     power.zeroize();
     entry.zeroize();
     result
