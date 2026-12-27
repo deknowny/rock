@@ -22,8 +22,8 @@
 //! CPU: Valgrind runs them but does not report them. `--cfg rock_check_only_portable_ifma` takes the code for
 //! AVX-512 IFMA on every x86_64 CPU, with portable Rust for the instructions, which Valgrind does not know.
 //!
-//! `--cfg rock_check_only_stack_use` makes ChaCha20 and Poly1305 clear almost no stack, so that a check can
-//! see how much it uses.
+//! `--cfg rock_check_only_stack_use` makes ChaCha20, Poly1305, DH and SRP clear almost no stack, so that a
+//! check can see how much it uses.
 
 #[cfg(all(
     not(target_arch = "x86_64"),

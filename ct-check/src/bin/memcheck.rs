@@ -67,16 +67,7 @@ fn errors() -> u64 {
 static FAILED: AtomicBool = AtomicBool::new(false);
 
 /// Runs one operation on `N` secret bytes; `public` is its number of jumps on public outcomes.
-fn check<const N: usize, T>(name: &str, public: u64, operation: impl FnMut(&[u8; N]) -> T) {
-    check_between(name, public..=public, operation);
-}
-
-/// [`check`] when the number of public jumps depends on the compiler.
-fn check_between<const N: usize, T>(
-    name: &str,
-    public: std::ops::RangeInclusive<u64>,
-    mut operation: impl FnMut(&[u8; N]) -> T,
-) {
+fn check<const N: usize, T>(name: &str, public: u64, mut operation: impl FnMut(&[u8; N]) -> T) {
     if skipped(name) {
         return;
     }
@@ -85,7 +76,7 @@ fn check_between<const N: usize, T>(
     hide(&secret);
     let result = operation(&secret);
     reveal(&result);
-    judge_between(name, public, errors() - before);
+    judge(name, public, errors() - before);
 }
 
 fn skipped(name: &str) -> bool {
@@ -99,19 +90,9 @@ fn skipped(name: &str) -> bool {
 }
 
 fn judge(name: &str, public: u64, found: u64) {
-    judge_between(name, public..=public, found);
-}
-
-fn judge_between(name: &str, public: std::ops::RangeInclusive<u64>, found: u64) {
-    let good = public.contains(&found);
-    let verdict = if good { "ok" } else { "FAILED" };
-    let (least, most) = (public.start(), public.end());
-    if least == most {
-        println!("{name}: {found} reported, {least} expected: {verdict}");
-    } else {
-        println!("{name}: {found} reported, {least} to {most} expected: {verdict}");
-    }
-    if !good {
+    let verdict = if found == public { "ok" } else { "FAILED" };
+    println!("{name}: {found} reported, {public} expected: {verdict}");
+    if found != public {
         FAILED.store(true, Ordering::Relaxed);
     }
 }
@@ -260,9 +241,15 @@ fn main() -> ExitCode {
     });
     let srp_group = srp::Group::from_dh_group(&group);
     // Six jumps, each on an outcome that ends the login or cannot happen: a = 0, A = 0,
-    // B = k v, and three times whether a value is below p, which it is by construction. At level 1 two of
-    // these last outcomes are returned to the caller, which asks again.
-    check_between("srp proof", 6..=8, |s: &[u8; 272]| {
+    // B = k v, and three times whether a value is below p, which it is by construction. At level 1 on
+    // AArch64 two of these last outcomes are returned to the caller, which asks again.
+    let level_1 = option_env!("CARGO_PROFILE_RELEASE_OPT_LEVEL") == Some("1");
+    let jumps = if level_1 && cfg!(target_arch = "aarch64") {
+        8
+    } else {
+        6
+    };
+    check("srp proof", jumps, |s: &[u8; 272]| {
         let (a, password) = s.split_at(256);
         let a = dh::PrivateExponent::from_bytes(a.try_into().unwrap());
         srp::compute_proof(
@@ -377,13 +364,13 @@ fn main() -> ExitCode {
             },
         );
         // The ciphertext and the tag are public. So is whether the tag is right, and a short message
-        // needs it twice: to decrypt, and for the result. A compiler can join the two. The portable
-        // code does this at every length.
+        // needs it twice: to decrypt, and for the result. The portable
+        // code does this at every length. A compiler could join the two, but none of the settings does.
         reveal(&sealed);
         reveal(&tag);
         for (name, tag) in [("open", tag), ("refuse", aead::Tag::new([0; 16]))] {
             let name = format!("chacha20poly1305 {name} {len}");
-            check_between(&name, 1..=2, |s: &[u8; 32]| {
+            check(&name, 2, |s: &[u8; 32]| {
                 let mut data = sealed;
                 let key = aead::Key::new(*s);
                 let opened = key.open_in_place_detached(nonce, b"aad", &mut data[..len], &tag);
@@ -413,7 +400,7 @@ fn main() -> ExitCode {
             chacha20::hchacha20(s, &[1; 16]),
         )
     });
-    check_between("xchacha20poly1305", 1..=2, |s: &[u8; 32]| {
+    check("xchacha20poly1305", 2, |s: &[u8; 32]| {
         let key = xaead::Key::new(*s);
         let mut data = [7u8; 200];
         let tag = key.seal_in_place_detached(&[1; 24], b"aad", &mut data);

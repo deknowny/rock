@@ -337,6 +337,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Each test fails if a kernel did not run that its processor has. But GitHub gives any processor, so
+      # a run may have none with AVX-512 IFMA, and then it has to say so.
+      - name: whether modular powers ran with AVX-512 IFMA
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTIONS: https://api.github.com/repos/${{ github.repository }}/actions
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | startswith("test ubuntu")) | select(.conclusion == "success") | .id' > tests.txt
+          while read -r id; do
+            curl -sSfL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$ACTIONS/jobs/$id/logs" >> log.txt
+          done < tests.txt
+          # No line at all would mean that this step looks for the wrong one.
+          if [ -s tests.txt ]; then grep -o 'power kernels that ran: .*' log.txt | sort | uniq -c | tee kernels.txt; else touch kernels.txt; fi
+          if grep -qw 'ifma' <(sed 's/ifma-emulated//' kernels.txt); then
+            text="Modular powers with AVX-512 IFMA were tested in this run."
+            echo "::notice title=AVX-512 IFMA::$text"
+          else
+            text="NOT TESTED: no machine of this run had AVX-512 IFMA. Its code ran only with portable Rust for the instructions."
+            echo "::warning title=AVX-512 IFMA::$text"
+          fi
+          { echo "$text"; echo; echo '```'; cat kernels.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       # `needs` says nothing about a job that never got a machine, so ask for the jobs themselves.
       - name: every job succeeded
         env:

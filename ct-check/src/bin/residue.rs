@@ -483,12 +483,77 @@ fn chacha_depths() {
     });
 }
 
+static GROUP: OnceLock<dh::Group> = OnceLock::new();
+static SRP_GROUP: OnceLock<srp::Group> = OnceLock::new();
+static EXPONENT: OnceLock<dh::PrivateExponent> = OnceLock::new();
+
+/// The operations of DH and SRP. The exponent is passed by value, so it is made before the stack is painted.
+const POWERS: [(&str, Operation); 4] = [
+    ("dh public value", |_, _| {
+        let value = GROUP.get().unwrap().public_value(EXPONENT.get().unwrap());
+        assert!(black_box(&value).is_ok());
+    }),
+    ("dh agree", |_, out| {
+        let group = GROUP.get().unwrap();
+        let shared = group.agree(EXPONENT.get().unwrap(), &[0x11; 256]);
+        out.extend_from_slice(shared.as_ref().unwrap().as_bytes());
+    }),
+    ("srp verifier", |_, _| {
+        let group = SRP_GROUP.get().unwrap();
+        black_box(srp::password_verifier(
+            &FixedHashes,
+            group,
+            b"password",
+            b"1",
+            b"2",
+        ));
+    }),
+    ("srp proof", |_, _| {
+        let group = SRP_GROUP.get().unwrap();
+        let a = EXPONENT.get().unwrap();
+        let b = [0x11; 256];
+        let proof = srp::compute_proof(&FixedHashes, group, b"password", b"1", b"2", &b, a);
+        assert!(black_box(&proof).is_ok());
+    }),
+];
+
+/// The private exponent and the password hash that [`POWERS`] use.
+fn power_secrets() -> (Vec<u8>, Vec<u8>) {
+    let mut exponent = secret(256 + 32);
+    let password_hash = exponent.split_off(256);
+    GROUP.get_or_init(|| dh::Group::telegram(3).unwrap());
+    SRP_GROUP.get_or_init(|| srp::Group::from_dh_group(GROUP.get().unwrap()));
+    EXPONENT.get_or_init(|| dh::PrivateExponent::from_bytes(exponent[..].try_into().unwrap()));
+    PASSWORD_HASH.get_or_init(|| password_hash.clone());
+    (exponent, password_hash)
+}
+
+/// Only for the exponent, the password hash and the shared secret: the intermediate powers are not known here.
+fn powers() {
+    let (exponent, password_hash) = power_secrets();
+    let both = [&exponent[..], &password_hash].concat();
+    let secrets = [&exponent, &exponent, &password_hash, &both];
+    for ((name, operation), secret) in POWERS.into_iter().zip(secrets) {
+        check(name, secret, operation);
+    }
+}
+
+/// How deep DH and SRP clear: 56 or 24 KiB, less a KiB for what comes after the clearing.
+fn power_depths() {
+    power_secrets();
+    let cleared = if X86_64 { 55 * 1024 } else { 23 * 1024 };
+    for (name, operation) in POWERS {
+        check_depth(name, &[], cleared, operation);
+    }
+}
+
 fn main() {
     print_cpu();
     if std::env::var_os("RESIDUE_STACK_USE").is_some() {
         // For a build that clears almost nothing, `--cfg rock_check_only_stack_use`: the first number is
         // what the operation itself used, with 512 bytes for `run`. This judges nothing.
         chacha_depths();
+        power_depths();
         return;
     }
     // The search itself has to work.
@@ -632,47 +697,8 @@ fn main() {
         let shared = key.as_ref().unwrap().decapsulate(CIPHERTEXT.get().unwrap());
         out.extend_from_slice(shared.as_ref().unwrap().as_bytes());
     });
-    // These two are made before the stack is painted: the exponent is passed by value.
-    static GROUP: OnceLock<dh::Group> = OnceLock::new();
-    static EXPONENT: OnceLock<dh::PrivateExponent> = OnceLock::new();
-    let exponent = secret(256 + 32);
-    let (exponent, password_hash) = exponent.split_at(256);
-    GROUP.get_or_init(|| dh::Group::telegram(3).unwrap());
-    EXPONENT.get_or_init(|| dh::PrivateExponent::from_bytes(exponent.try_into().unwrap()));
-    PASSWORD_HASH.get_or_init(|| password_hash.to_vec());
-    // Only the exponent: the intermediate powers are not known here.
-    check("dh public value", exponent, |_, _| {
-        let value = GROUP.get().unwrap().public_value(EXPONENT.get().unwrap());
-        assert!(black_box(&value).is_ok());
-    });
-    fn agree(_: &[u8], out: &mut Vec<u8>) {
-        let group = GROUP.get().unwrap();
-        let shared = group.agree(EXPONENT.get().unwrap(), &[0x11; 256]);
-        out.extend_from_slice(shared.as_ref().unwrap().as_bytes());
-    }
-    check("dh agree", exponent, agree);
-    // The cleared area has 56 or 24 KiB.
-    let cleared = if X86_64 { 55 * 1024 } else { 23 * 1024 };
-    check_depth("dh agree", exponent, cleared, agree);
-    static SRP_GROUP: OnceLock<srp::Group> = OnceLock::new();
-    SRP_GROUP.get_or_init(|| srp::Group::from_dh_group(GROUP.get().unwrap()));
-    check("srp verifier", password_hash, |_, _| {
-        let group = SRP_GROUP.get().unwrap();
-        black_box(srp::password_verifier(
-            &FixedHashes,
-            group,
-            b"password",
-            b"1",
-            b"2",
-        ));
-    });
-    check("srp proof", &[exponent, password_hash].concat(), |_, _| {
-        let group = SRP_GROUP.get().unwrap();
-        let a = EXPONENT.get().unwrap();
-        let b = [0x11; 256];
-        let proof = srp::compute_proof(&FixedHashes, group, b"password", b"1", b"2", &b, a);
-        assert!(black_box(&proof).is_ok());
-    });
+    powers();
+    power_depths();
     check("chacha20 keystream block", &secret(32), |s, _| {
         black_box(chacha20::keystream_block(HeapKey(s), 1, [1; 12]));
     });

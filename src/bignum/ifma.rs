@@ -350,6 +350,18 @@ struct Constants<const N: usize> {
     inverse: u64,
 }
 
+impl<const N: usize> Constants<N> {
+    #[inline(always)]
+    fn new<const L: usize>(modulus: &Modulus<L>) -> Self {
+        let m = Digits::from_uint(&modulus.m);
+        Self {
+            shifted: Shifted::new(&m),
+            m,
+            inverse: modulus.m_inv[0] & MASK,
+        }
+    }
+}
+
 /// The four lowest columns with the products of `a` and `b`, but without the high halves in the
 /// fourth one. Returns the digits of the multiple of `m` that makes them zero, and the carry.
 #[inline(always)]
@@ -554,16 +566,12 @@ unsafe fn pow<V: Lanes, const N: usize, const B: usize, const L: usize>(
     assert!(B <= 2 * N && 4 * B * DIGIT >= 64 * L + 2);
     // SAFETY: the caller says that the processor has the instructions of `V`.
     unsafe {
-        let m = Digits::from_uint(&modulus.m);
-        let constants = Constants {
-            shifted: Shifted::new(&m),
-            m,
-            inverse: modulus.m_inv[0] & MASK,
-        };
+        let constants = Constants::new(modulus);
         let mul = |a: &_, b: &_| V::mul::<N, B>(a, b, &constants);
         // R^2 = 2^(416 B) mod m. The modulus has 2^(128 L); the square of that by this multiplication is
-        // 2^(256 L - 208 B), and the product with 2^(4 (208 B - 64 L)) is it. That factor is not below 2 m for
-        // a short modulus, but far below R, which is enough: the result is still at most m + 1.
+        // 2^(256 L - 208 B), and the product with s = 2^(4 (208 B - 64 L)) is it. That factor is not below 2 m for
+        // a short modulus, but far below R, which is enough: the result is below (2 m s + R m) / R. That is
+        // m + 2 m s / R, less than m + 2^97 for 2048 bits, and far below 2 m for every modulus.
         let r2 = Digits::from_uint(&modulus.r2);
         let mut shift = Digits::ZERO;
         let bit = 4 * (4 * B * DIGIT - 64 * L);
@@ -574,7 +582,9 @@ unsafe fn pow<V: Lanes, const N: usize, const B: usize, const L: usize>(
 
         let mut table = [Digits::<N>::ZERO; TABLE_LEN];
         table[0] = mul(&r2, &one);
-        table[1] = mul(&r2, &Digits::from_uint(base));
+        let mut base = Digits::from_uint(base);
+        table[1] = mul(&r2, &base);
+        base.zeroize();
         for index in 2..TABLE_LEN {
             table[index] = if index % 2 == 0 {
                 mul(&table[index / 2], &table[index / 2])
@@ -652,6 +662,76 @@ mod tests {
             assert!(digits.iter().all(|&digit| digit <= MASK));
             let modulus = BigUint::from(1u32) << (8 * N * DIGIT);
             assert_eq!(value(&digits), (value(&words) + carry) % modulus);
+        }
+    }
+
+    fn digits<const N: usize>(x: &BigUint) -> Digits<N> {
+        let mut out = Digits::ZERO;
+        for (i, digit) in out.0.as_flattened_mut().iter_mut().enumerate() {
+            *digit = (x >> (i * DIGIT)).iter_u64_digits().next().unwrap_or(0) & MASK;
+        }
+        assert_eq!(&value(out.0.as_flattened()), x, "the number fits");
+        out
+    }
+
+    /// The multiplication by itself, with the largest factors that a power can have: just below `2 m`.
+    fn check_mul<V: Lanes, const N: usize, const B: usize, const L: usize>() {
+        let mut rng = TestRng::new(0x2a);
+        for round in 0..60 {
+            let mut m = Uint::<L>::from_limbs([u64::MAX; L]);
+            match round % 6 {
+                0 => {}
+                1 => m.limbs[0] -= 188,
+                2 => {
+                    m = Uint::power_of_two(64 * L - 1)
+                        .unwrap()
+                        .add_carry(&Uint::ONE)
+                        .0
+                }
+                3 => m = Uint::from_u64(3),
+                4 => m = rng.odd_modulus(),
+                _ => {
+                    m = rng.odd_modulus();
+                    m.limbs[L - 1] |= 1 << 63;
+                }
+            }
+            let modulus = Modulus::new(m).unwrap();
+            let constants = Constants::<N>::new(&modulus);
+            let m = value(constants.m.0.as_flattened());
+            let twice = &m * 2u32;
+            let random = BigUint::from(rng.next_u64()) % &m;
+            let factors = [
+                &twice - 1u32,
+                &twice - 2u32,
+                &twice - 1u32 - random,
+                &m + 1u32,
+                m.clone(),
+            ];
+            for a in &factors {
+                for b in &factors {
+                    // SAFETY: the caller has checked for the instructions.
+                    let out = unsafe { V::mul::<N, B>(&digits(a), &digits(b), &constants) };
+                    let out = out.0.as_flattened();
+                    assert!(out.iter().all(|&digit| digit <= MASK));
+                    let out = value(out);
+                    assert!(out < twice);
+                    assert_eq!((out << (4 * B * DIGIT)) % &m, a * b % &m);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn factors_just_below_twice_the_modulus() {
+        fn widths<V: Lanes>() {
+            check_mul::<V, 5, 10, 32>();
+            check_mul::<V, 8, 15, 48>();
+            check_mul::<V, 10, 20, 64>();
+        }
+        widths::<Emulated>();
+        #[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
+        if crate::cpu::ifma() {
+            widths::<register::Register>();
         }
     }
 

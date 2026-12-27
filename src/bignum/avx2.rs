@@ -445,7 +445,9 @@ fn pow<const N: usize, const W: usize, const L: usize>(
     let mut one = Digits::ZERO;
     one.0[0].0[0] = 1;
 
-    let mut first = mul::<N, W>(&r2, &Digits::from_uint(base, W), &constants);
+    let mut base = Digits::from_uint(base, W);
+    let mut first = mul::<N, W>(&r2, &base, &constants);
+    base.zeroize();
     let mut table = Table([[Lanes::ZERO; N]; TABLE_LEN / 2]);
     let mut power = mul::<N, W>(&r2, &one, &constants);
     for index in 0..TABLE_LEN {

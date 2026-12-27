@@ -1,4 +1,4 @@
-use std::{vec, vec::Vec};
+use std::{collections::BTreeSet, io::Write, vec, vec::Vec};
 
 use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive, Zero};
@@ -374,11 +374,73 @@ fn pow_edge_values() {
     }
 }
 
+/// The kernel that [`Modulus::pow_by_words`] uses for `words` words.
+fn word_kernel(words: usize) -> &'static str {
+    #[cfg(all(
+        feature = "asm",
+        not(any(feature = "portable", miri)),
+        any(target_arch = "aarch64", target_arch = "x86_64"),
+        target_pointer_width = "64"
+    ))]
+    if blocks::wide(words) {
+        return if cfg!(target_arch = "x86_64") {
+            "adx"
+        } else {
+            "aarch64"
+        };
+    } else if blocks::available(words) {
+        return "mulx";
+    }
+    let _ = words;
+    "portable"
+}
+
+/// The kernels for powers that have to run here. For x86_64 this asks Linux and not `crate::cpu`, whose mistakes
+/// it is to find; `None` if there is nobody to ask.
+fn declared_kernels() -> Option<BTreeSet<&'static str>> {
+    if cfg!(any(
+        rock_check_only_assume_adx,
+        rock_check_only_portable_ifma
+    )) {
+        return None;
+    }
+    if cfg!(any(not(feature = "asm"), feature = "portable", miri)) {
+        return Some(BTreeSet::from(["portable"]));
+    }
+    if cfg!(target_arch = "aarch64") {
+        return Some(BTreeSet::from(["aarch64", "ifma-emulated"]));
+    }
+    let info = std::fs::read_to_string("/proc/cpuinfo").ok()?;
+    let flags = info.lines().find(|line| line.starts_with("flags"))?;
+    let has = |flag| flags.split_whitespace().any(|word| word == flag);
+    let scalar = cfg!(rock_check_only_kernel = "scalar");
+    let no_avx512 = scalar || cfg!(rock_check_only_kernel = "avx2");
+    let mut kernels = BTreeSet::from(["ifma-emulated"]);
+    kernels.insert(match (has("bmi2"), has("adx") && !scalar) {
+        (true, true) => "adx",
+        (true, false) => "mulx",
+        _ => "portable",
+    });
+    if has("avx2") && has("bmi2") && !scalar {
+        kernels.insert("avx2");
+    }
+    if has("avx512f") && has("avx512ifma") && !no_avx512 {
+        kernels.insert("ifma");
+    }
+    Some(kernels)
+}
+
 /// Every kernel for powers that this processor has, and the code for words of 64 bits, at the moduli and
-/// bases where carries go furthest. The public function takes only the best one.
+/// bases where carries go furthest. The public function takes only the best one. The test says which kernels
+/// ran, and fails if the processor has another one.
 #[test]
 fn every_power_kernel_at_boundary_values() {
-    fn check<const L: usize>(m: &Uint<L>, base: &Uint<L>, exponent: &[u8]) {
+    fn check<const L: usize>(
+        ran: &mut BTreeSet<&'static str>,
+        m: &Uint<L>,
+        base: &Uint<L>,
+        exponent: &[u8],
+    ) {
         let modulus = Modulus::new(*m).unwrap();
         let expected = big(base).modpow(&BigUint::from_bytes_be(exponent), &big(m));
         let bit = |i: usize| match exponent.iter().rev().nth(i / 8) {
@@ -390,20 +452,26 @@ fn every_power_kernel_at_boundary_values() {
         let windows = (8 * exponent.len()).div_ceil(WINDOW_BITS);
         assert_eq!(big(&modulus.pow_ct(base, exponent).unwrap()), expected);
         assert_eq!(big(&modulus.pow_by_words(base, windows, window)), expected);
+        ran.insert(word_kernel(L));
         #[cfg(all(feature = "asm", not(any(feature = "portable", miri))))]
         {
             let power = ifma::power_emulated(&modulus, base, windows, window).unwrap();
             assert_eq!(big(&power), expected);
+            ran.insert("ifma-emulated");
             #[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
-            for power in [
-                ifma::power(&modulus, base, windows, window),
-                avx2::power(&modulus, base, windows, window),
+            for (name, power) in [
+                ("ifma", ifma::power(&modulus, base, windows, window)),
+                ("avx2", avx2::power(&modulus, base, windows, window)),
             ] {
-                assert!(power.is_none_or(|power| big(&power) == expected));
+                if let Some(power) = power {
+                    assert_eq!(big(&power), expected, "{name}");
+                    ran.insert(name);
+                }
             }
         }
     }
-    fn width<const L: usize>(rng: &mut TestRng) {
+    fn width<const L: usize>(rng: &mut TestRng) -> BTreeSet<&'static str> {
+        let mut ran = BTreeSet::new();
         let full = Uint::from_limbs([u64::MAX; L]);
         let top = Uint::power_of_two(64 * L - 1).unwrap();
         let mut zeros_in_the_middle = Uint::<L>::ONE;
@@ -431,16 +499,29 @@ fn every_power_kernel_at_boundary_values() {
             rng.fill(&mut long);
             for base in [Uint::ZERO, Uint::ONE, last, below(rng, m)] {
                 for exponent in [&[0][..], &[1], &[2], &[0xff, 0xff, 0xff], &long[..9]] {
-                    check(m, &base, exponent);
+                    check(&mut ran, m, &base, exponent);
                 }
             }
-            check(m, &below(rng, m), &long);
+            check(&mut ran, m, &below(rng, m), &long);
         }
+        ran
     }
     let mut rng = TestRng::new(0x90e5);
-    width::<32>(&mut rng);
-    width::<48>(&mut rng);
-    width::<64>(&mut rng);
+    let ran = [
+        width::<32>(&mut rng),
+        width::<48>(&mut rng),
+        width::<64>(&mut rng),
+    ];
+    let names: Vec<_> = ran[0].iter().copied().collect();
+    // Not `println!`, whose output a passing test does not show. `ci.yml` looks for this line.
+    let line = std::format!("power kernels that ran: {}\n", names.join(" "));
+    std::io::stderr().write_all(line.as_bytes()).unwrap();
+    for ran in &ran {
+        assert_eq!(ran, &ran[0], "the same for every width");
+        if let Some(declared) = declared_kernels() {
+            assert_eq!(ran, &declared, "what the processor has");
+        }
+    }
 }
 
 #[test]

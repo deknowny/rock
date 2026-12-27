@@ -46,7 +46,7 @@ pub(super) fn available(words: usize) -> bool {
 
 /// Whether the kernels for blocks of eight words may be called for integers of `words` words.
 #[inline(always)]
-fn wide(words: usize) -> bool {
+pub(super) fn wide(words: usize) -> bool {
     #[cfg(target_arch = "aarch64")]
     let instructions = true;
     #[cfg(target_arch = "x86_64")]
