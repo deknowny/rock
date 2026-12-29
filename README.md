@@ -1,6 +1,6 @@
 # rock
 
-[![CI](https://github.com/deknowny/rock-crypto/actions/workflows/ci.yml/badge.svg)](https://github.com/deknowny/rock-crypto/actions/workflows/ci.yml)
+[![CI](https://github.com/deknowny/rock/actions/workflows/ci.yml/badge.svg)](https://github.com/deknowny/rock/actions/workflows/ci.yml)
 
 `rock` is a cryptography crate in the role `ring` plays in Rust, with a stricter
 implementation boundary:
@@ -76,7 +76,7 @@ For a `no_std` application with architecture backends, disable default features
 and enable `asm` in your dependency declaration.
 
 ```toml
-rock = { git = "https://github.com/deknowny/rock-crypto.git", tag = "v0.1.0", default-features = false, features = ["asm"] }
+rock = { git = "https://github.com/deknowny/rock.git", tag = "v0.1.0", default-features = false, features = ["asm"] }
 ```
 
 With `asm` alone, x86 dispatch caches CPUID and XCR0 results. The 32-bit x86
@@ -118,7 +118,7 @@ it is SHA-256 of the message and of up to three blocks more.
 
 <!-- benchmarks: written by scripts/bench-table.py -->
 Measured on 2026-12-26: the library as of commit `83ad53f`, Rust 1.100.1, median of 3 passes,
-run [51948958386](https://github.com/deknowny/rock-crypto/actions/runs/51948958386).
+run [51948958386](https://github.com/deknowny/rock/actions/runs/51948958386).
 
 | Primitive | vs | x86_64 Linux, AVX-512 (AMD EPYC 9V74 80-Core Processor) | x86_64 Linux, AVX2 (AMD EPYC 7763 64-Core Processor) | AArch64 Linux (Neoverse-N2) | Apple Silicon (Apple M1 (Virtual)) |
 | --- | --- | ---: | ---: | ---: | ---: |

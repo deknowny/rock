@@ -81,8 +81,8 @@ Takeaways:
 
 ## ChaCha20-Poly1305 before and after it was written anew (2026-12-25)
 
-Time against `ring`, from the runs [51722215206](https://github.com/deknowny/rock-crypto/actions/runs/51722215206) (former code)
-and [51727624467](https://github.com/deknowny/rock-crypto/actions/runs/51727624467). Only the EPYC 7763 and the M1 are the same
+Time against `ring`, from the runs [51722215206](https://github.com/deknowny/rock/actions/runs/51722215206) (former code)
+and [51727624467](https://github.com/deknowny/rock/actions/runs/51727624467). Only the EPYC 7763 and the M1 are the same
 processors in both.
 
 | Seal | x86_64, AVX-512 | EPYC 7763, AVX2 | AArch64 Linux | Apple M1 (virtual) |
