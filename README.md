@@ -54,7 +54,7 @@ primitive are in `audit/*.md`.
 | `ed25519` | Ed25519 sign/verify (RFC 8032) | as `x25519` | verification accepts exactly what ring 0.17 accepts |
 | `ecdh` | ECDH P-256, P-384 | portable; P-256 field also on AArch64 and x86_64 (BMI2) | constant-time scalar mult |
 | `ecdsa` | ECDSA P-256/P-384 verify (fixed and DER), RFC 6979 signing | as `ecdh` | |
-| `bignum` | fixed-width integers (2048/4096), constant-time Montgomery modexp | portable; Montgomery multiplication and squaring also on AArch64 and x86_64 (BMI2) | |
+| `bignum` | fixed-width integers (2048/4096), constant-time Montgomery modexp | portable; Montgomery multiplication and squaring also on AArch64 and x86_64 (BMI2, ADX), powers with a secret exponent also with AVX2 and AVX-512 IFMA | |
 | `sha3` | SHA3-256, SHA3-512, SHAKE128, SHAKE256 (FIPS 202) | portable | incremental absorb/squeeze |
 | `mlkem` | ML-KEM-768 (FIPS 203): key generation, encapsulation, decapsulation with implicit rejection, key checks | portable, on `sha3` | no division on secrets (KyberSlash); NIST ACVP vectors |
 | `mldsa` | ML-DSA-65 signature verification (FIPS 204), pure variant with a context | portable, on `sha3` | public inputs only, no signing; Wycheproof vectors |
@@ -117,46 +117,46 @@ is the `aes` crate 0.9.3, with CTR from the `ctr` crate 0.10.1 and IGE written o
 it is SHA-256 of the message and of up to three blocks more.
 
 <!-- benchmarks: written by scripts/bench-table.py -->
-Measured on 2026-12-26: the library as of commit `83ad53f`, Rust 1.100.1, median of 3 passes,
-run [51948958386](https://github.com/deknowny/rock/actions/runs/51948958386).
+Measured on 2026-12-29: the library as of commit `50ed9c4`, Rust 1.100.1, median of 3 passes,
+run [52568042197](https://github.com/deknowny/rock/actions/runs/52568042197).
 
-| Primitive | vs | x86_64 Linux, AVX-512 (AMD EPYC 9V74 80-Core Processor) | x86_64 Linux, AVX2 (AMD EPYC 7763 64-Core Processor) | AArch64 Linux (Neoverse-N2) | Apple Silicon (Apple M1 (Virtual)) |
+| Primitive | vs | x86_64 Linux, AVX-512 (Intel(R) Xeon(R) 6975P-C) | x86_64 Linux, AVX2 (AMD EPYC 7763 64-Core Processor) | AArch64 Linux (Neoverse-N2) | Apple Silicon (Apple M1 (Virtual)) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| AES-128-GCM seal, 16 KiB | ring | 0.86× | 0.93× | 0.87× | 0.98× |
-| AES-256-GCM seal, 16 KiB | ring | 0.92× | 0.95× | 0.91× | 1.00× |
-| AES-256-CTR, 16 KiB | `aes`, `ctr` | 0.28× | 0.23× | 0.57× | 0.46× |
-| AES-256-IGE decrypt, 16 KiB | `aes` | 0.29× | 0.76× | 0.58× | 0.59× |
-| AES-256-IGE encrypt, 16 KiB | `aes` | 0.29× | 0.76× | 0.58× | 0.61× |
-| SHA-256, 16 KiB | ring | 1.01× | 1.00× | 1.02× | 1.02× |
-| SHA-512, 16 KiB | ring | 0.75× | 0.75× | 1.02× | 0.98× |
-| ChaCha20-Poly1305 seal, 64 B | ring | 0.85× | 0.93× | 0.92× | 0.82× |
-| ChaCha20-Poly1305 seal, 16 KiB | ring | 0.94× | 0.96× | 0.75× | 0.81× |
-| AES-256-CTR, 16 KiB | OpenSSL | 0.55× | 0.54× | 0.88× | 0.95× |
-| AES-256-IGE decrypt, 16 KiB | OpenSSL | 0.09× | 0.09× | 0.14× | 0.21× |
-| AES-256-IGE encrypt, 16 KiB | OpenSSL | 0.13× | 0.13× | 0.14× | 0.22× |
-| X25519 agree | ring | 0.96× | 0.96× | 0.88× | 0.80× |
-| Ed25519 sign | ring | 0.84× | 0.82× | 0.68× | 0.76× |
-| Ed25519 verify | ring | 0.90× | 0.91× | 0.76× | 0.71× |
-| P-256 ECDH agree | ring | 1.30× | 1.34× | 1.05× | 1.07× |
-| P-256 public key | ring | 1.47× | 1.51× | 1.23× | 1.13× |
-| ECDSA P-256 sign | ring | 1.44× | 1.47× | 1.23× | 1.09× |
-| ECDSA P-256 verify | ring | 1.21× | 1.22× | 0.94× | 0.98× |
-| P-384 ECDH agree | ring | 1.06× | 1.06× | 1.21× | 1.16× |
-| ECDSA P-384 verify | ring | 0.46× | 0.45× | 0.51× | 0.50× |
-| modexp 2048, secret exponent (DH/SRP) | OpenSSL | 1.33× | 1.35× | 1.12× | 1.06× |
-| modexp 2048, e=65537 (RSA public) | OpenSSL | 1.11× | 1.11× | 0.99× | 0.89× |
+| AES-128-GCM seal, 16 KiB | ring | 0.78× | 0.93× | 0.87× | 0.75× |
+| AES-256-GCM seal, 16 KiB | ring | 0.76× | 0.95× | 0.91× | 0.96× |
+| AES-256-CTR, 16 KiB | `aes`, `ctr` | 0.33× | 0.23× | 0.56× | 0.46× |
+| AES-256-IGE decrypt, 16 KiB | `aes` | 0.33× | 0.76× | 0.58× | 0.59× |
+| AES-256-IGE encrypt, 16 KiB | `aes` | 0.32× | 0.76× | 0.58× | 0.55× |
+| SHA-256, 16 KiB | ring | 1.00× | 1.00× | 1.02× | 1.01× |
+| SHA-512, 16 KiB | ring | 0.97× | 0.75× | 1.02× | 0.99× |
+| ChaCha20-Poly1305 seal, 64 B | ring | 0.80× | 0.93× | 0.91× | 0.84× |
+| ChaCha20-Poly1305 seal, 16 KiB | ring | 0.90× | 0.96× | 0.75× | 0.87× |
+| AES-256-CTR, 16 KiB | OpenSSL | 0.47× | 0.53× | 0.88× | 1.05× |
+| AES-256-IGE decrypt, 16 KiB | OpenSSL | 0.06× | 0.09× | 0.14× | 0.21× |
+| AES-256-IGE encrypt, 16 KiB | OpenSSL | 0.10× | 0.13× | 0.13× | 0.21× |
+| X25519 agree | ring | 0.90× | 0.95× | 0.88× | 0.75× |
+| Ed25519 sign | ring | 0.84× | 0.82× | 0.69× | 0.76× |
+| Ed25519 verify | ring | 0.89× | 0.92× | 0.76× | 0.72× |
+| P-256 ECDH agree | ring | 1.04× | 1.34× | 1.05× | 1.16× |
+| P-256 public key | ring | 1.24× | 1.51× | 1.24× | 1.10× |
+| ECDSA P-256 sign | ring | 1.28× | 1.48× | 1.23× | 1.14× |
+| ECDSA P-256 verify | ring | 0.98× | 1.21× | 0.94× | 1.05× |
+| P-384 ECDH agree | ring | 1.36× | 1.12× | 1.20× | 1.20× |
+| ECDSA P-384 verify | ring | 0.59× | 0.47× | 0.52× | 0.56× |
+| modexp 2048, secret exponent (DH/SRP) | OpenSSL | 0.34× | 0.79× | 0.93× | 0.90× |
+| modexp 2048, e=65537 (RSA public) | OpenSSL | 0.83× | 0.81× | 0.81× | 0.76× |
 
 The highest of the passes was above the lowest by this much, in the order of the columns:
-typically 1%, 0%, 0%, 7%; at most 6%, 1%, 2%, 40%.
+typically 0%, 0%, 0%, 15%; at most 6%, 2%, 1%, 63%.
 
 The same in absolute numbers, 16 KiB:
 
 | Operation | x86_64 Linux, AVX-512 | x86_64 Linux, AVX2 | AArch64 Linux | Apple Silicon |
 | --- | ---: | ---: | ---: | ---: |
-| AES-128-GCM seal | 11.4 GB/s | 8.5 GB/s | 4.0 GB/s | 6.7 GB/s |
-| AES-256-GCM seal | 9.4 GB/s | 7.4 GB/s | 3.4 GB/s | 5.2 GB/s |
-| AES-256-IGE decrypt, then SHA-256 | 25.7 µs | 29.2 µs | 17.2 µs | 24.2 µs |
-| the same in one pass (`ige_decrypt_sha256`) | 19.3 µs | 22.5 µs | 11.6 µs | 16.5 µs |
+| AES-128-GCM seal | 15.5 GB/s | 8.5 GB/s | 4.0 GB/s | 5.4 GB/s |
+| AES-256-GCM seal | 13.3 GB/s | 7.4 GB/s | 3.4 GB/s | 3.3 GB/s |
+| AES-256-IGE decrypt, then SHA-256 | 21.5 µs | 29.2 µs | 17.2 µs | 29.5 µs |
+| the same in one pass (`ige_decrypt_sha256`) | 13.4 µs | 22.5 µs | 11.6 µs | 20.5 µs |
 <!-- end of benchmarks -->
 
 How to read it:
@@ -198,6 +198,10 @@ Two checks, both in `ct-check/`:
 These are tests, not a proof: they do not exclude small differences. Arm, and Intel since Ice Lake
 and Gracemont, promise data-independent timing only for a list of instructions and only in a mode of the processor
 (`PSTATE.DIT`, `DOITM`). This crate sets neither, so constant time also rests on how the processor behaves.
+On certain Intel processors some instructions of that list, among them `VPMULUDQ` and `VPMADD52` of the modular powers, may
+also retire up to one cycle later for specific data values, depending on `MXCSR`
+([MXCSR Configuration Dependent Timing](https://www.intel.com/content/www/us/en/developer/articles/technical/software-security-guidance/best-practices/mxcsr-configuration-dependent-timing.html)).
+This crate does not change `MXCSR`.
 
 The largest |t| over these tests, and that of the control in brackets, 2026-12-23, for P-256
 2026-12-24, for ChaCha20-Poly1305 2026-12-25:
@@ -318,8 +322,8 @@ named variable-time path exists only for public exponents. On top of it:
 (MTProto DH-2048 with the documented parameter and range checks) and `srp`
 (MTProto 2FA proof; hashes come from a pluggable `SrpHash` backend that the
 caller supplies). For 2048, 3072 and 4096 bits Montgomery multiplication and squaring run on small
-assembly kernels on AArch64 and on x86_64 with BMI2; everything else, and all of it in `portable`
-builds, is safe Rust.
+assembly kernels on AArch64 and on x86_64 with BMI2, and powers with a secret exponent on vector kernels for AVX2 and
+AVX-512 IFMA; everything else, and all of it in `portable` builds, is safe Rust.
 
 See `audit/bignum.md`.
 

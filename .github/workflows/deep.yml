@@ -72,16 +72,23 @@ jobs:
           else
             kernels="neon5 neon8 xar"
           fi
-          # Valgrind has neither AVX-512 nor SVE2, so these are the ChaCha20 kernels that it can run. It has no
-          # `XAR` either: that kernel is built with other instructions in its place.
-          only=chacha
+          # Valgrind has neither AVX-512 nor SVE2, so these are the kernels of ChaCha20 and of modular powers that it
+          # can run. It has no `XAR` either: that kernel is built with other instructions in its place. It does not
+          # report ADX, which it has: the settings above run modular powers without it.
+          only=kernels
           for kernel in $kernels; do
             for level in 1 3 s z; do
               flags="--cfg rock_check_only_kernel=\"$kernel\""
               if [ $kernel = xar ]; then flags="$flags --cfg rock_check_only_no_xar"; fi
+              if [ $kernel = avx2 ]; then flags="$flags --cfg rock_check_only_assume_adx"; fi
               check "$kernel-level-$level" $level 16 false "$flags"
             done
           done
+          if [ "$(uname -m)" = x86_64 ]; then
+            for level in 1 3 s z; do
+              check "portable-ifma-level-$level" $level 16 false "--cfg rock_check_only_portable_ifma"
+            done
+          fi
           echo "failed:${failed:- none}"
           test -z "$failed"
 
@@ -215,13 +222,39 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           rustc --version
           # The area for one block with NEON has the smallest margin, and this machine would use SVE2.
-          if [ "$(uname -m)" = aarch64 ]; then set -- "neon5, level z, fat LTO" "xar, level z, fat LTO"; else set --; fi
+          if [ "$(uname -m)" = aarch64 ]; then
+            set -- "neon5, level z, fat LTO" "xar, level z, fat LTO"
+          else
+            # Modular powers with AVX2 have the largest frames of all, and this machine may have IFMA.
+            set -- "avx2, level z, fat LTO"
+          fi
           python3 -I scripts/residue.py "level 1" size "level z" "level z, fat LTO" "$@"
           if [ "$(uname -m)" = x86_64 ]; then
             python3 -I scripts/residue.py "xmm, level z" "ymm, level z"
           fi
         env:
           RESIDUE_OFFSETS: 1
+      # For the numbers in audit/bignum.md; the steps above judge whether the cleared area covers them.
+      - name: the stack that modular powers use
+        run: |
+          set -eu
+          oldest=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          pinned=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          if [ "$(uname -m)" = x86_64 ]; then kernels="best scalar avx2"; else kernels=best; fi
+          for toolchain in "$pinned" "$oldest"; do
+            for kernel in $kernels; do
+              for level in 3 z; do
+                if [ $level = z ]; then lto=fat units=1; else lto=false units=16; fi
+                if [ $kernel = best ]; then only=; else only=" --cfg rock_check_only_kernel=\"$kernel\""; fi
+                echo "== Rust $toolchain, $kernel, level $level, LTO $lto"
+                RUSTUP_TOOLCHAIN=$toolchain RUSTFLAGS="--cfg rock_check_only_stack_use$only" RESIDUE_STACK_USE=1 \
+                  CARGO_PROFILE_RELEASE_OPT_LEVEL=$level CARGO_PROFILE_RELEASE_LTO=$lto \
+                  CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$units \
+                  cargo run --quiet --release --manifest-path ct-check/Cargo.toml --bin residue > use.txt || true
+                grep -E '^(avx2|dh|srp) ' use.txt
+              done
+            done
+          done
 
   miri:
     # Miri runs intrinsics but not assembly, so it covers x86_64: without AVX2, with it, and with
