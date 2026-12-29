@@ -407,8 +407,12 @@ fn declared_kernels() -> Option<BTreeSet<&'static str>> {
     if cfg!(any(not(feature = "asm"), feature = "portable", miri)) {
         return Some(BTreeSet::from(["portable"]));
     }
-    if cfg!(target_arch = "aarch64") {
+    if cfg!(all(target_arch = "aarch64", target_pointer_width = "64")) {
         return Some(BTreeSet::from(["aarch64", "ifma-emulated"]));
+    }
+    // The other kernels need words and pointers of 64 bits, whatever else the processor has.
+    if !cfg!(all(target_arch = "x86_64", target_pointer_width = "64")) {
+        return Some(BTreeSet::from(["ifma-emulated", "portable"]));
     }
     let info = std::fs::read_to_string("/proc/cpuinfo").ok()?;
     let flags = info.lines().find(|line| line.starts_with("flags"))?;

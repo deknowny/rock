@@ -165,7 +165,9 @@ the code with IFMA really takes, for different exponents, is still to be made. M
 
 Wiping: at its end a power wipes the table, the accumulator and the entry that was chosen last, and the base in small digits as soon as it is
 converted. It does not wipe what its multiplications leave in their dead frames (shifted factors, columns, results before they are
-copied), nor registers. DH and SRP clear these frames with the stack; a direct caller of `pow_ct` leaves them there, as before.
+copied), nor registers. Nor does it wipe the copies of the result: `to_uint` (IFMA) and `to_words` (AVX2) take the last number by value,
+and their output and the final subtraction are plain values. All operations of DH and SRP with a secret clear these places with
+the stack. Nothing clears them for a direct caller of `pow_ct` or `pow_ct_uint`, and so never for 3072 and 4096 bits, where the crate itself has only public exponents.
 
 Stack: DH and SRP clear 56 KiB on x86_64 and 24 KiB elsewhere. `residue` fails if the public value or the shared secret of DH, or the verifier or
 the proof of SRP, goes deeper; it also looks for the exponent, the password hash and the shared secret in the stack, not for powers on the way.
@@ -189,8 +191,9 @@ does not use graviola).
 
 - Masks are produced by `ct_eq_u64` (`(x | -x) >> 63`) and
   `Choice::from_bit(0 - bit)`, both passed through `core::hint::black_box`
-  as an optimisation barrier. `black_box` is documented as best effort; the
-  dudect run below and future produced-assembly review are the evidence.
+  as an optimisation barrier. `black_box` is documented as best effort. The
+  evidence for the Rust code is the dudect run below. It is none for the kernels with ADX, AVX2 and IFMA and for the blocks of eight
+  words on AArch64: dudect never measured them. For these there are only Memcheck, with the limits above, and the reading of the machine code.
 - `Choice::declassify` is the only bool conversion; it is used for range
   checks on public protocol values (`B`, `g_a`, RSA block `< n`), for
   `t == 0` in SRP (degenerate server value, rejection is visible anyway) and
@@ -256,10 +259,10 @@ does not use graviola).
 ## Measurements (2026-12-26, eight words and small digits)
 
 GitHub runners, main (6892aa6), this version and OpenSSL 3.5.5 in turn (3.0.13 on Neoverse N2, 4.1.1 on the M1), the fastest of five rounds, microseconds.
-Run 51968672487, and 51969127722 for EPYC 9V45. In the second one all other rows of `hot_paths_bench` stay within 2 % on 9V45. On Neoverse N2
+Run 51968672487, and 51969127722 for EPYC 9V45. In the second one no other row of `hot_paths_bench` is slower by more than 2 % on 9V45. On Neoverse N2
 three take longer: SHA-256 of 64 bytes 3.4 % (80.3 and not 77.7 ns), Poly1305 of 16 bytes 2.9 % (14.2 and not 13.8 ns), and opening 16 bytes with
 AES-128-GCM 2.1 % (54.5 and not 53.4 ns). In three more rounds (run 52072560412) Poly1305 took 1.4 to 2.2 % longer, and SHA-256 3.4 % again. The source of these functions is
-the same, but they lie at other addresses in the new program: with all functions of both programs aligned to 64 bytes, SHA-256
+the same, but some compile a little differently and all lie at other addresses in the new program: with all functions of both programs aligned to 64 bytes, SHA-256
 takes 77.2 and 77.1 ns, Poly1305 14.2 and 14.0 (run 52073121893). AES-128-GCM was not measured that way.
 
 | 2048 bits | secret: before | after | OpenSSL | 65537: before | after | OpenSSL |
@@ -284,7 +287,9 @@ takes 77.2 and 77.1 ns, Poly1305 14.2 and 14.0 (run 52073121893). AES-128-GCM wa
 
 A Xeon 6973P-C (run 52072560412) took 1920 µs before, 641 after and 1611 with OpenSSL for the secret exponent of 2048 bits, and 13.3, 11.6 and 13.9 µs for
 65537. That run and the table differ in one change, the alignment of the operands for IFMA, which made at most 0.7 % at 2048 bits. Wiping the base
-changed the time by less than 1 % (run 52078562611: 9V74 +0.7 %, Xeon 6975P-C and Neoverse N2 0.0 %, the median of 15).
+was measured with 15 rounds in run 52078562611. At 2048 bits the median and the least time changed by +0.7 and +0.9 % on EPYC 9V74 and by less than
+0.1 % on Xeon 6975P-C and Neoverse N2. A Xeon 8370C was too noisy to tell: median +6.7 % (824 to 880 µs) and least time +0.6 % at 2048 bits, but
+−0.8 % and −7.4 % at 3072. All these took the code for IFMA or AArch64; the code for AVX2 was not measured for this.
 
 Of the runners seen, EPYC 9V74 (most machines) and 9V45, Xeon 8370C, 8573C, 6973P-C and 6975P-C have IFMA; EPYC 7763 and some 9V74 machines do not
 report it.
