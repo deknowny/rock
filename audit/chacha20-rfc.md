@@ -133,7 +133,7 @@ is that up to 320 bytes the authenticator runs after the keystream and not besid
 
 The changes for up to 64 bytes let messages of 16 and 64 bytes on a virtual Apple M1 take 25 to 33 % less time.
 
-The kernel with `XAR` on a virtual Apple M1 (run [51843943457](https://github.com/deknowny/rock-crypto/actions/runs/51843943457)), time divided by that of the code
+The kernel with `XAR` on a virtual Apple M1 (run [51843943457](https://github.com/deknowny/rock/actions/runs/51843943457)), time divided by that of the code
 before it, sealing / opening. The other sizes measured, 16 bytes to 16 KiB, are within 0.4 %. That includes 64 bytes, which this kernel does not
 change: the two values against ring in the table above are both from this run, 0.89 for the code before.
 
@@ -174,8 +174,8 @@ included, so the crate itself uses less. "X" is XChaCha20-Poly1305, which has th
 | ChaCha20, AVX2, the most of all kernels | 2984 | 1608 | 2900 | 3160 | 4096 |
 | Poly1305, x86_64 or AArch64, the greater | 360 | 288 | 360 | 432 | 768 |
 
-The other rows for NEON, `XAR` and SVE2 are from Linux on a Neoverse V3 (run [51843946729](https://github.com/deknowny/rock-crypto/actions/runs/51843946729)),
-those of the Apple M1 from macOS (run [51843943457](https://github.com/deknowny/rock-crypto/actions/runs/51843943457)).
+The other rows for NEON, `XAR` and SVE2 are from Linux on a Neoverse V3 (run [51843946729](https://github.com/deknowny/rock/actions/runs/51843946729)),
+those of the Apple M1 from macOS (run [51843943457](https://github.com/deknowny/rock/actions/runs/51843943457)).
 
 With fat LTO or Rust 1.89 the longer messages take up to 4600 bytes (Apple; 4424 on Linux), those of up to 64 bytes with NEON up to 1576 (1552), and those of up to 256
 bytes with `XAR` up to 2696 on both. The
@@ -206,17 +206,17 @@ workflow: random keys and messages against fixed ones, at 64, 200, 320, 1350 and
 
 | | Largest difference of the means | Largest \|t\| | Largest \|t\| for two equal inputs |
 | --- | --- | --- | --- |
-| AVX-512VL, EPYC 9V45, run [51756025596](https://github.com/deknowny/rock-crypto/actions/runs/51756025596) | 0.41 ns (opening 4096 bytes, \|t\| 2.36) | 3.24 (sealing 64, 0.04 ns), 3.13 (sealing 1350, 0.22 ns) | 1.98 |
-| SVE2, Neoverse N2, run [51757016062](https://github.com/deknowny/rock-crypto/actions/runs/51757016062) | 0.08 ns (opening 320) | 2.14 (sealing 4096, 0.07 ns) | 2.09 |
-| NEON with `XAR`, Neoverse V3, run [51829331871](https://github.com/deknowny/rock-crypto/actions/runs/51829331871) | 0.11 ns (sealing 4096) | 2.36 (sealing 4096), at 200 bytes 1.75 (0.04 ns) | 3.16 (sealing 200, 0.06 ns) |
+| AVX-512VL, EPYC 9V45, run [51756025596](https://github.com/deknowny/rock/actions/runs/51756025596) | 0.41 ns (opening 4096 bytes, \|t\| 2.36) | 3.24 (sealing 64, 0.04 ns), 3.13 (sealing 1350, 0.22 ns) | 1.98 |
+| SVE2, Neoverse N2, run [51757016062](https://github.com/deknowny/rock/actions/runs/51757016062) | 0.08 ns (opening 320) | 2.14 (sealing 4096, 0.07 ns) | 2.09 |
+| NEON with `XAR`, Neoverse V3, run [51829331871](https://github.com/deknowny/rock/actions/runs/51829331871) | 0.11 ns (sealing 4096) | 2.36 (sealing 4096), at 200 bytes 1.75 (0.04 ns) | 3.16 (sealing 200, 0.06 ns) |
 
-The first two runs were without 200 bytes. On an Apple M1 (run [51843943457](https://github.com/deknowny/rock-crypto/actions/runs/51843943457)) the largest |t| was 3.33 (sealing 200 bytes, 0.72 ns)
+The first two runs were without 200 bytes. On an Apple M1 (run [51843943457](https://github.com/deknowny/rock/actions/runs/51843943457)) the largest |t| was 3.33 (sealing 200 bytes, 0.72 ns)
 and 2.16 for two equal inputs, over the faster half of the samples 4.15 (sealing 320 bytes) and 2.26. The largest difference of
 the means was 24.64 ns (sealing 4096 bytes, |t| 2.99), and up to 16.30 ns for two equal inputs (opening 4096). The two values of |t| came from comparing two
 fixed inputs in one order, and with the other order there was nothing (0.94 and 0.31).
 
 Sealing 200 and 320 bytes was therefore repeated on a virtual Apple M1 with four times as many samples (run
-[51851308763](https://github.com/deknowny/rock-crypto/actions/runs/51851308763)): with three new seeds, each of which gives other fixed inputs, and three times with
+[51851308763](https://github.com/deknowny/rock/actions/runs/51851308763)): with three new seeds, each of which gives other fixed inputs, and three times with
 the inputs of the first run. Before the run it was laid down what counts as a dependence on the input: in all three repeats the
 same sign for the two fixed inputs, the opposite one after they are exchanged, and |t| of 4.5 or more at least once. The values are t over the
 faster half / over 95 % of the samples, and the difference of the means:
@@ -241,7 +241,7 @@ nothing about each other. And one value is far above 4.5: -7.56 for 320 bytes wi
 shown with the opposite sign and about the same size after the exchange, where t was -1.00.
 
 Sealing 320 bytes was therefore measured once more, with the spread between repeats and not inside one, since bursts on a shared machine
-make t inside a repeat too large (run [51852712422](https://github.com/deknowny/rock-crypto/actions/runs/51852712422)). Ten repeats of 3.2 million samples each, with the
+make t inside a repeat too large (run [51852712422](https://github.com/deknowny/rock/actions/runs/51852712422)). Ten repeats of 3.2 million samples each, with the
 order of the samples drawn anew in each, and the groups in turn. For every repeat, d is half of the difference between the result for two fixed inputs and
 that after their exchange: a dependence on the input stays in it, and what comes from the place or the order cancels out. The rule,
 again from before the run: t of the ten d (9 degrees of freedom) above 4.8 in either view is a dependence, below 2.3 in both is none found, and

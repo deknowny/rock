@@ -161,7 +161,7 @@ def measure():
 
 
 def write(*runs):
-    repository = "deknowny/rock-crypto"
+    repository = "deknowny/rock"
     measured = []
     for run in runs:
         for job in json.loads(output("gh", "run", "view", run, "-R", repository, "--json", "jobs"))["jobs"]:
@@ -200,7 +200,7 @@ def render():
     machines = [data["machines"][title] for title in titles]
     head = [f"{title} ({machine['cpu']})" for title, machine in zip(titles, machines)]
     links = [
-        f"[{run}](https://github.com/deknowny/rock-crypto/actions/runs/{run})"
+        f"[{run}](https://github.com/deknowny/rock/actions/runs/{run})"
         for run in sorted({machine["run"] for machine in machines})
     ]
     lines = [
