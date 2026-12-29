@@ -516,10 +516,10 @@ fn every_power_kernel_at_boundary_values() {
     // Not `println!`, whose output a passing test does not show. `ci.yml` looks for this line.
     let line = std::format!("power kernels that ran: {}\n", names.join(" "));
     std::io::stderr().write_all(line.as_bytes()).unwrap();
-    for ran in &ran {
-        assert_eq!(ran, &ran[0], "the same for every width");
+    for kernels in &ran {
+        assert_eq!(kernels, &ran[0], "the same for every width");
         if let Some(declared) = declared_kernels() {
-            assert_eq!(ran, &declared, "what the processor has");
+            assert_eq!(kernels, &declared, "what the processor has");
         }
     }
 }

@@ -160,11 +160,25 @@ constants or with the length of the exponent, or ask for the features of the pro
 Valgrind knows AVX2, runs `ADCX` and `ADOX` but does not report them, and has no AVX-512. So `deep.yml` runs DH, SRP and `rsa_raw` at four levels
 each with `--cfg rock_check_only_kernel="scalar"` (words, no ADX), `"avx2"` with `--cfg rock_check_only_assume_adx`, and
 `--cfg rock_check_only_portable_ifma`, where the code for IFMA runs with portable Rust for its instructions. That last one checks the
-Rust code, not the machine code with IFMA; for this there is the reading above. Miri runs none of these kernels.
+Rust code, not the machine code with IFMA; for this there is the reading above. A check in CI of the jumps that
+the code with IFMA really takes, for different exponents, is still to be made. Miri runs none of these kernels.
 
-Stack: the code for AVX2 uses the most, up to 47 KiB at level `z` with fat LTO, 37 KiB at level 3. DH and SRP clear 56 KiB on x86_64 and
-24 KiB elsewhere, and `residue` fails if an operation goes deeper. The table, the base and the powers are wiped by the power itself. The copies in the
-frames of its multiplications are not: DH and SRP clear them with the stack, and a direct caller of `pow_ct` leaves them there, as before.
+Wiping: at its end a power wipes the table, the accumulator and the entry that was chosen last, and the base in small digits as soon as it is
+converted. It does not wipe what its multiplications leave in their dead frames (shifted factors, columns, results before they are
+copied), nor registers. DH and SRP clear these frames with the stack; a direct caller of `pow_ct` leaves them there, as before.
+
+Stack: DH and SRP clear 56 KiB on x86_64 and 24 KiB elsewhere. `residue` fails if the public value or the shared secret of DH, or the verifier or
+the proof of SRP, goes deeper; it also looks for the exponent, the password hash and the shared secret in the stack, not for powers on the way.
+The most that they used with Rust 1.100.1 and 1.89, at the levels 1, 3, `s`, `z`, and `z` with fat LTO (run 52078562611), in KiB:
+
+| | DH, level 3 | SRP, level 3 | DH, most | SRP, most |
+| --- | ---: | ---: | ---: | ---: |
+| AVX2 | 36.8 | 40.4 | 47.6 | 51.3 |
+| AVX-512 IFMA | 29.3 | 32.9 | 30.9 | 34.6 |
+| x86_64 without AVX2 | 12.4 | 16.3 | 12.7 | 16.3 |
+| AArch64 | 12.0 | 15.3 | 12.8 | 16.4 |
+
+The most is always at `z` with fat LTO for AVX2 and IFMA.
 
 Outside `blocks`, `avx2` and `ifma` there is no assembly and no `unsafe` in these modules; with `portable` they
 compile under `forbid(unsafe_code)`. s2n-bignum/graviola were read as
@@ -242,9 +256,11 @@ does not use graviola).
 ## Measurements (2026-12-26, eight words and small digits)
 
 GitHub runners, main (6892aa6), this version and OpenSSL 3.5.5 in turn (3.0.13 on Neoverse N2, 4.1.1 on the M1), the fastest of five rounds, microseconds.
-Run 51968672487, and 51969127722 for EPYC 9V45. In the second one all other rows of `hot_paths_bench` stay within 2 % on 9V45 and,
-with one exception, on Neoverse N2 too: SHA-256 of 64 bytes takes 3.4 % longer there, 80.3 and not 77.6 ns, in every round of three runs. The functions lie at
-other addresses in the new program; with all functions of both programs aligned to 64 bytes the times are 77.2 and 77.1 ns (run 52073121893).
+Run 51968672487, and 51969127722 for EPYC 9V45. In the second one all other rows of `hot_paths_bench` stay within 2 % on 9V45. On Neoverse N2
+three take longer: SHA-256 of 64 bytes 3.4 % (80.3 and not 77.7 ns), Poly1305 of 16 bytes 2.9 % (14.2 and not 13.8 ns), and opening 16 bytes with
+AES-128-GCM 2.1 % (54.5 and not 53.4 ns). In three more rounds (run 52072560412) Poly1305 took 1.4 to 2.2 % longer, and SHA-256 3.4 % again. The source of these functions is
+the same, but they lie at other addresses in the new program: with all functions of both programs aligned to 64 bytes, SHA-256
+takes 77.2 and 77.1 ns, Poly1305 14.2 and 14.0 (run 52073121893). AES-128-GCM was not measured that way.
 
 | 2048 bits | secret: before | after | OpenSSL | 65537: before | after | OpenSSL |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -265,6 +281,10 @@ other addresses in the new program; with all functions of both programs aligned 
 | Xeon 8573C, IFMA | 7927 | 2144 | 7033 | 18423 | 4419 | 16538 |
 | Neoverse N2 | 8716 | 7273 | 7753 | 20189 | 16874 | 17764 |
 | Apple M1 (virtual) | 6440 | 5442 | 5727 | 14975 | 12886 | 13644 |
+
+A Xeon 6973P-C (run 52072560412) took 1920 µs before, 641 after and 1611 with OpenSSL for the secret exponent of 2048 bits, and 13.3, 11.6 and 13.9 µs for
+65537. That run and the table differ in one change, the alignment of the operands for IFMA, which made at most 0.7 % at 2048 bits. Wiping the base
+changed the time by less than 1 % (run 52078562611: 9V74 +0.7 %, Xeon 6975P-C and Neoverse N2 0.0 %, the median of 15).
 
 Of the runners seen, EPYC 9V74 (most machines) and 9V45, Xeon 8370C, 8573C, 6973P-C and 6975P-C have IFMA; EPYC 7763 and some 9V74 machines do not
 report it.
@@ -339,7 +359,7 @@ exponent; class B: random exponents; same base and Telegram prime):
 |---|---|---|---|---|
 | 4000 samples, schoolbook kernel | 2077/1923 | 3 150 035 | 3 155 062 | −0.750 |
 | 4000 samples, fused CIOS | 2077/1923 | 2 895 505 | 2 892 919 | 0.667 |
-| 2000 samples, final code | 1052/948 | 3 030 516 | 3 025 038 | 0.336 |
+| 2000 samples, the Rust code before the assembly kernels | 1052/948 | 3 030 516 | 3 025 038 | 0.336 |
 
 No leak signal (|t| far below 4.5). These are short smoke runs on a busy
 machine; a long run (10^5+ samples) on an idle, frequency-pinned machine and

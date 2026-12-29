@@ -198,6 +198,10 @@ Two checks, both in `ct-check/`:
 These are tests, not a proof: they do not exclude small differences. Arm, and Intel since Ice Lake
 and Gracemont, promise data-independent timing only for a list of instructions and only in a mode of the processor
 (`PSTATE.DIT`, `DOITM`). This crate sets neither, so constant time also rests on how the processor behaves.
+On certain Intel processors some instructions of that list, among them `VPMULUDQ` and `VPMADD52` of the modular powers, may
+also retire up to one cycle later for specific data values, depending on `MXCSR`
+([MXCSR Configuration Dependent Timing](https://www.intel.com/content/www/us/en/developer/articles/technical/software-security-guidance/best-practices/mxcsr-configuration-dependent-timing.html)).
+This crate does not change `MXCSR`.
 
 The largest |t| over these tests, and that of the control in brackets, 2026-12-23, for P-256
 2026-12-24, for ChaCha20-Poly1305 2026-12-25:

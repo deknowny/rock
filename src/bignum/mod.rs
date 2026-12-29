@@ -109,7 +109,7 @@ const WINDOW_BITS: usize = 5;
 const TABLE_LEN: usize = 1 << WINDOW_BITS;
 
 /// Stack that an operation with a secret 2048-bit exponent uses, for `ClearStack`: the table takes
-/// 8 to 10 KiB of it. The code for AVX2 needs most, up to 47 KiB when built for size; `residue` checks this.
+/// 8 to 10 KiB of it. The code for AVX2 needs most, with SRP up to 52 KiB when built for size; `residue` checks this.
 pub(crate) const WORK_STACK_2048: usize = if cfg!(rock_check_only_stack_use) {
     128
 } else if cfg!(target_arch = "x86_64") {
